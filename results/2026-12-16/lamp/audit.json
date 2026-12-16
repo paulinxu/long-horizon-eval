@@ -1,0 +1,12 @@
+{
+  "complete": true,
+  "issues": {},
+  "frames": 3157,
+  "physics_steps": 58536,
+  "solver_hz": 240,
+  "solver_steps": 117072,
+  "solver_rows": 58536,
+  "image_files": 15785,
+  "actions": 1103,
+  "videos": 10
+}

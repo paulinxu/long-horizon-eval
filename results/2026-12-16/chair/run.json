@@ -1,0 +1,48 @@
+{
+  "name": "2026-12-16_09-39-30_chair_deepseek-flash",
+  "task": "chair",
+  "version": "2.0.0",
+  "model": "deepseek-flash",
+  "effort": "high",
+  "agent_seconds": 14400,
+  "simulated_seconds_limit": 5400,
+  "arm_reference_frame_default": "base",
+  "seed": 0,
+  "harbor_version": "0.24.0",
+  "codex_version": "0.164.0",
+  "local_codex_bundle": true,
+  "workshop": true,
+  "cameras": [
+    "oblique",
+    "overhead",
+    "left_wrist",
+    "right_wrist",
+    "head"
+  ],
+  "video_hz": 5,
+  "video_clock": "simulation",
+  "simulator_image": "long-horizon-benchmark@sha256:e9c0fb826554bae695b1ac2a8c59ce18b863b330d10cfd3c2c947c86fbf4fd67",
+  "input_sha256": {
+    "environment/Dockerfile": "35c4da929b4a81dce2a74dbcb21b74bf759774c0fce2e254979785b8bcf2c603",
+    "environment/docker-compose.yaml": "ea3dc445b9d801d405ef3faee5fe80bc71f4eecb22ede539ce92088405a9f715",
+    "instruction.md": "e6776084bcc02513866786934d66ff3c8d27369330073a31945700af46e1e937",
+    "task.toml": "98cd8fa3c839e93015adb51f3f2476cda15ecb25921f47952565c6a05b6a5b6f",
+    "tests/Dockerfile": "73fe7c69f08fb5c4d6f08c12c7b9c61605f3291bb78bc088e5d752840d821ad4",
+    "tests/test.sh": "dab2a2c1aac58f79f02786e6ea20b53a3b79a3818b012b1d94654f57828df8c2"
+  },
+  "stage_sha256": {
+    "environment/Dockerfile": "bc5c77ad74fdc145a3c8222bc98e8f09c86b223bce8c6cab5aa28c09bea243f8",
+    "environment/docker-compose.yaml": "9bc471c58d9fbfdc67fffa048b8683f356e3c67f02460cd39253a0f726da3e3d",
+    "instruction.md": "e6776084bcc02513866786934d66ff3c8d27369330073a31945700af46e1e937",
+    "task.toml": "c27af9452b9f416f8c1a1b4316b20bf60411c82e1a879f4f6ed838e88d610209",
+    "tests/Dockerfile": "73fe7c69f08fb5c4d6f08c12c7b9c61605f3291bb78bc088e5d752840d821ad4",
+    "tests/test.sh": "dab2a2c1aac58f79f02786e6ea20b53a3b79a3818b012b1d94654f57828df8c2"
+  },
+  "hooks_sha256": {
+    "codex.sh": "c9b22a373a0fd054624dc469abea72ffb882e622adde69d669cecad87733934f",
+    "entrypoint.sh": "45b73b2e5f8cf2c6689b2f92293fef1089319b411208b2df52161a31422e2aaa",
+    "provider.py": "ebdd6eb03550e52580bfea63914fa208cad6eba05047e0ab984404292da7265c",
+    "simulator.py": "f339303d3c5d222297ef6e0bee1edea0e7b2ca9d6447dfd4e82a863ca9c5ba54"
+  },
+  "launched_at": "2026-12-16T01:39:30.237191+00:00"
+}

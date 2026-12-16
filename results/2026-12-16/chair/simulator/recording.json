@@ -1,0 +1,14 @@
+{
+  "started_ns": 1797385188725775214,
+  "end_ns": 1797399617286949372,
+  "ticks": 127572,
+  "tick_rows": 127573,
+  "requests": 2699,
+  "frames": 7535,
+  "public_frames": 2697,
+  "internal_frames": 4838,
+  "errors": 0,
+  "physics_hz": 120,
+  "video_hz": 5,
+  "complete": true
+}

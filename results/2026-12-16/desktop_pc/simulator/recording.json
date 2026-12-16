@@ -1,0 +1,17 @@
+{
+  "started_ns": 1797415458627377539,
+  "end_ns": 1797429905034468357,
+  "ticks": 17130,
+  "tick_rows": 17131,
+  "requests": 247,
+  "frames": 4329,
+  "public_frames": 245,
+  "internal_frames": 4084,
+  "errors": 0,
+  "physics_hz": 120,
+  "solver_hz": 240,
+  "solver_steps": 34260,
+  "solver_rows": 17130,
+  "video_hz": 30,
+  "complete": true
+}

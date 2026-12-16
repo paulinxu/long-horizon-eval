@@ -2,6 +2,8 @@
 
 Run an exported Harbor task from its package and pinned Docker images. The task authoring project, `long-horizon-benchmark`, owns the work orders, task files, simulator, evaluator and image builds. This directory owns execution, evidence capture, playback and reporting. No command here imports a host benchmark package, builds its simulator, or searches for a sibling repository.
 
+[Watch the chair, lamp, and desktop PC evaluations](results/2026-12-16/README.md) with five synchronized camera views and a searchable timeline. The replays work offline without Docker or a GPU.
+
 ## Run a task
 
 Use Python 3.11 or later, Harbor 0.24.0, Docker Engine with Compose, and FFmpeg with ffprobe and libx264. The workshop packages require a GPU and NVIDIA Container Toolkit. The four local exports are `chair`, `lamp`, `desktop_pc` and `nightstand`.
@@ -41,7 +43,7 @@ The runner copies the task into each run's `input/` directory. It adds the recor
 
 ## Read a run
 
-Start with the [chronological run index](outputs/index.md) or open a directory in `outputs/runs/`. Names follow `YYYY-MM-DD_HH-MM-SS_task_model` using the launch time in Shanghai (UTC+8). Sort by name for oldest first. Repeated starts of the same task and model in one second get a suffix such as `_02`. ZIPs in `outputs/archives/` share their run's name. Custom output locations keep ZIPs beside the run. Use `index.html` for local playback or `summary.json` for analysis. The recording includes agent files, model messages and image data. Keep it private unless reviewed for sharing.
+For runs you launch locally, open the chronological index at `outputs/index.md` or a directory in `outputs/runs/`. Names follow `YYYY-MM-DD_HH-MM-SS_task_model` using the launch time in Shanghai (UTC+8). Sort by name for oldest first. Repeated starts of the same task and model in one second get a suffix such as `_02`. ZIPs in `outputs/archives/` share their run's name. Custom output locations keep ZIPs beside the run. Use `index.html` for local playback or `summary.json` for analysis. The recording includes agent files, model messages and image data. Keep it private unless reviewed for sharing.
 
 | Location | Evidence |
 | --- | --- |
