@@ -1,0 +1,49 @@
+schema_version = "1.4"
+
+[task]
+name = "workshop/chair"
+version = "2.0.0"
+description = "Assemble a Dining Chair"
+
+[metadata]
+task_id = "chair"
+seed = 0
+surface = "ground"
+simulated_seconds = 5400
+episode_tick_hz = 120
+solver_hz = 240
+solve_articulation_contact_last = true
+arm_reference_frame_default = "base"
+verification_revision = "2026-12-15"
+simulator_image = "long-horizon-benchmark@sha256:a2b6e5b2aefa9af7eb55387ad60ee01e3b17176ce9d7bf186bdb741ac1690916"
+cameras = ["oblique", "overhead", "left_wrist", "right_wrist", "head"]
+
+[agent]
+timeout_sec = 10800
+user = "agent"
+
+[environment]
+build_timeout_sec = 900
+cpus = 2
+memory_mb = 4096
+workdir = "/work"
+
+[verifier]
+environment_mode = "separate"
+timeout_sec = 120
+
+[verifier.environment]
+network_mode = "no-network"
+cpus = 1
+memory_mb = 512
+workdir = "/tests"
+
+[[verifier.collect]]
+service = "simulator"
+command = "/opt/isaaclab-venv/bin/python /opt/benchmark/docker/harbor/sidecar.py collect"
+timeout_sec = 120
+
+[[artifacts]]
+service = "simulator"
+source = "/trial/private"
+destination = "simulator"
