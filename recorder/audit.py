@@ -5,12 +5,20 @@ import json
 from collections import Counter
 from pathlib import Path
 
+from recorder.video import FPS
+
 US = 1_000_000
 CHUNK_US = 300 * US
+CHUNK_FRAMES = CHUNK_US * FPS // US
 SAMPLE_FIELDS = ("tick", "frame", "timestamp_ns", "pts_us", "duration_us")
 
 
-def _expected_samples(frames, ticks, hz):
+def _frames_before(tick, hz):
+    """Count frame starts strictly before a tick, without rounding to microseconds."""
+    return (tick * FPS + hz - 1) // hz
+
+
+def _expected_samples(frames, ticks, hz, constant_rate):
     """Intersect each held image's simulated lifetime with the clip boundaries."""
     duration = round(ticks * US / hz)
     clips = [[] for _ in range(0, duration, CHUNK_US)]
@@ -22,7 +30,13 @@ def _expected_samples(frames, ticks, hz):
         while begin < end:
             clip, pts = divmod(begin, CHUNK_US)
             stop = min(end, (clip + 1) * CHUNK_US)
-            clips[clip].append((tick, frame, timestamp, pts, stop - begin))
+            sample = (tick, frame, timestamp, pts, stop - begin)
+            if constant_rate:
+                base = clip * CHUNK_FRAMES
+                first = max(0, _frames_before(tick, hz) - base)
+                end_frame = min(CHUNK_FRAMES, _frames_before(next_tick, hz) - base)
+                sample += (first, end_frame - first)
+            clips[clip].append(sample)
             begin = stop
     return clips
 
@@ -40,15 +54,27 @@ def _check_videos(sim, videos, frames, ticks, hz, problems):
         problems["video clock differs from simulation"] += 1
     if ticks > 0 and 0 not in frames:
         problems["missing initial frame"] += 1
-    expected = _expected_samples(frames, ticks, hz)
+    # Legacy variable-rate clips used one packet per native exposure.
+    constant_rate = "fps" in videos or "encoded_duration_seconds" in videos
+    expected = _expected_samples(frames, ticks, hz, constant_rate)
+    fields = SAMPLE_FIELDS
+    if constant_rate:
+        fields += ("first_frame", "frame_count")
+        per_camera = _frames_before(ticks, hz)
+        if videos.get("fps") != FPS:
+            problems["video frame rate mismatch"] += 1
+        if videos.get("encoded_duration_seconds") != per_camera / FPS:
+            problems["encoded duration differs from simulation"] += 1
+    else:
+        per_camera = sum(map(len, expected))
     cameras = videos["cameras"]
     segments = videos["segments"]
     if not cameras or len(set(cameras)) != len(cameras):
         problems["invalid camera list"] += 1
     if len(segments) != len(expected) * len(cameras) or videos["file_count"] != len(segments):
         problems["video count mismatch"] += 1
-    total_samples = sum(map(len, expected)) * len(cameras)
-    if videos.get("frame_count", total_samples) != total_samples:
+    total_frames = per_camera * len(cameras)
+    if videos.get("frame_count", None if constant_rate else total_frames) != total_frames:
         problems["video frame count mismatch"] += 1
     for camera in cameras:
         clips = [c for c in segments if c["camera"] == camera]
@@ -68,16 +94,28 @@ def _check_videos(sim, videos, frames, ticks, hz, problems):
                 or not path.is_file()
             ):
                 problems["missing or unverified video"] += 1
-            if (
+            count = len(samples)
+            if constant_rate:
+                count = min(CHUNK_FRAMES, per_camera - i * CHUNK_FRAMES)
+                if (
+                    probe.get("time_base") != f"1/{FPS}"
+                    or probe.get("r_frame_rate") != f"{FPS}/1"
+                    or probe.get("avg_frame_rate") != f"{FPS}/1"
+                ):
+                    problems["video frame rate mismatch"] += 1
+                if probe.get("duration_ts") != count or probe.get("duration_seconds") != count / FPS:
+                    problems["encoded duration differs from simulation"] += 1
+            elif (
                 probe.get("duration_ts", length) != length
                 or probe.get("duration_seconds", length / US) != length / US
             ):
                 problems["encoded duration differs from simulation"] += 1
-            actual = [tuple(s.get(key) for key in SAMPLE_FIELDS) for s in clip["samples"]]
+            actual = [tuple(s.get(key) for key in fields) for s in clip["samples"]]
+            default_count = None if constant_rate else len(actual)
             if (
                 actual != samples
-                or clip.get("frame_count", len(actual)) != len(samples)
-                or str(probe.get("nb_frames", len(actual))) != str(len(samples))
+                or clip.get("frame_count", default_count) != count
+                or str(probe.get("nb_frames", default_count)) != str(count)
             ):
                 problems["video samples differ from simulation"] += 1
 
@@ -189,6 +227,10 @@ def verify(sim: Path, result: dict, recording: dict, videos: dict):
                     problems["frame hash mismatch"] += 1
     if frame_count != recording["frames"]:
         problems["frame count mismatch"] += 1
+    if recording.get("video_hz") == FPS and hz % FPS == 0:
+        missing = sum(t not in last_at_tick for t in range(0, ticks, hz // FPS))
+        if missing:
+            problems["missing scheduled camera exposure"] += missing
     received = 0
     with (sim / "requests.jsonl").open() as f:
         for n, line in enumerate(f, 1):

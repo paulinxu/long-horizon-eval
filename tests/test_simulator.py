@@ -343,6 +343,21 @@ class SimulatorTest(unittest.TestCase):
         self.assertEqual((summary["solver_hz"], summary["solver_steps"]), (120, 54))
         self.assertFalse((self.root / "solver.jsonl").exists())
 
+    def test_default_captures_all_five_views_every_four_ticks(self):
+        ep = self.episode
+        recorder = Recorder(self.root, ep)
+        recorder.frame(recorder.moment(), ep.render(), "public")
+        for _ in range(120):
+            recorder.step(ep._step)
+        ep.done = True
+        recorder.close()
+        frames = self.rows("frames")
+        self.assertEqual(ep.renders, list(range(0, 120, 4)))
+        self.assertEqual([r["tick"] for r in frames], ep.renders)
+        self.assertTrue(all(set(r["cameras"]) == CAMERAS for r in frames))
+        summary = json.loads((self.root / "recording.json").read_text())
+        self.assertEqual((summary["video_hz"], summary["frames"]), (30, 30))
+
     def test_disable_intermediate_video(self):
         recorder = Recorder(self.root, self.episode, 0)
         for _ in range(72):

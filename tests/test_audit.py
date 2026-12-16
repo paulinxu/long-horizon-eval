@@ -89,6 +89,71 @@ class EvidenceTest(unittest.TestCase):
     def issues(self):
         return verify(self.sim, self.result, self.recording, self.videos)["issues"]
 
+    def constant_clip(self, offset, duration, count, *samples):
+        clip = self.clip(offset, duration, *samples)
+        clip["frame_count"] = count
+        clip["ffprobe"].update(
+            time_base="1/30",
+            r_frame_rate="30/1",
+            avg_frame_rate="30/1",
+            nb_frames=str(count),
+            duration_ts=count,
+            duration_seconds=count / 30,
+        )
+        return clip
+
+    def test_constant_rate_checks_frame_starts_against_original_ticks(self):
+        self.prepare(14, [0, 0, 1, 4, 8, 14])
+        self.videos.update(fps=30, frame_count=4, encoded_duration_seconds=4 / 30)
+        # The short exposure at tick 1 falls between two frame starts. Tick 8
+        # lands exactly on frame 2 even though its rounded timestamp is 66667 us.
+        clip = self.constant_clip(
+            0, 0.116667, 4,
+            dict(self.sample(1, 0, 8333), first_frame=0, frame_count=1),
+            dict(self.sample(2, 8333, 25000), first_frame=1, frame_count=0),
+            dict(self.sample(3, 33333, 33334), first_frame=1, frame_count=1),
+            dict(self.sample(4, 66667, 50000), first_frame=2, frame_count=2),
+        )
+        self.assertFalse(self.issues())
+        # A held frame is valid for sparse footage, but a native 30 Hz
+        # recording should also have captured a fresh image at tick 12.
+        self.recording["video_hz"] = 30
+        self.assertEqual(self.issues(), {"missing scheduled camera exposure": 1})
+        del self.recording["video_hz"]
+        probe = clip["ffprobe"]
+        for row, field, wrong in (
+            (self.videos, "fps", 24),
+            (self.videos, "frame_count", 3),
+            (self.videos, "encoded_duration_seconds", 0.116667),
+            (probe, "time_base", "1/120"),
+            (probe, "r_frame_rate", "24/1"),
+            (probe, "avg_frame_rate", "30000/1001"),
+            (probe, "nb_frames", "5"),
+            (probe, "duration_ts", 3),
+            (probe, "duration_seconds", 0.116667),
+            (clip, "frame_count", 3),
+            (clip["samples"][1], "frame_count", 1),
+            (clip["samples"][3], "first_frame", 3),
+        ):
+            with self.subTest(field=field):
+                original = row[field]
+                row[field] = wrong
+                self.assertTrue(self.issues())
+                row[field] = original
+
+    def test_constant_rate_resets_frame_numbers_at_chunk_boundary(self):
+        self.prepare(1201, [0, 1199, 1201], hz=4)
+        self.videos.update(fps=30, frame_count=9008, encoded_duration_seconds=9008 / 30)
+        self.constant_clip(
+            0, 300, 9000,
+            dict(self.sample(0, 0, 299750000), first_frame=0, frame_count=8993),
+            dict(self.sample(1, 299750000, 250000), first_frame=8993, frame_count=7),
+        )
+        self.constant_clip(
+            300, 0.25, 8, dict(self.sample(1, 0, 250000), first_frame=0, frame_count=8)
+        )
+        self.assertFalse(self.issues())
+
     def test_last_duplicate_wins_and_terminal_stays_a_still(self):
         self.prepare(2, [0, 0, 1, 1, 2])
         clip = self.clip(0, 0.016667, self.sample(1, 0, 8333), self.sample(3, 8333, 8334))

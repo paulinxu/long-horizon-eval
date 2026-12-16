@@ -12,6 +12,12 @@ from recorder.report import model_evidence, simulation_evidence
 
 
 class RunnerTest(unittest.TestCase):
+    def test_video_capture_rate_defaults_to_30_and_allows_overrides(self):
+        self.assertEqual(run.parse_args(["chair"]).video_hz, 30)
+        for hz in (0, 5, 30):
+            with self.subTest(hz=hz):
+                self.assertEqual(run.parse_args(["lamp", "--video-hz", str(hz)]).video_hz, hz)
+
     @patch("run.subprocess.run")
     def test_long_budget_reaches_each_workshop_simulator(self, docker):
         docker.return_value.returncode = 0
@@ -19,12 +25,13 @@ class RunnerTest(unittest.TestCase):
             with self.subTest(name=name), tempfile.TemporaryDirectory() as temp:
                 out = Path(temp)
                 package = run.package_path(name)
-                task, _, _ = run.stage(package, out, 14400, 5)
+                task, _, _ = run.stage(package, out, 14400, run.parse_args([name]).video_hz)
                 services = yaml.safe_load((task / "environment/docker-compose.yaml").read_text())[
                     "services"
                 ]
                 command = services["simulator"]["command"]
                 self.assertEqual(int(command[command.index("--wall-timeout") + 1]), 15300)
+                self.assertEqual(services["simulator"]["environment"]["LHE_VIDEO_HZ"], "30")
                 self.assertEqual(run.hashes(out / "input"), run.hashes(package))
                 self.assertEqual(
                     run.job_config(task, out, 14400, "deepseek-flash", "high")["agents"][0][

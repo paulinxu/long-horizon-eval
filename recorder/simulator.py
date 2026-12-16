@@ -18,6 +18,7 @@ from pathlib import Path
 from threading import Lock
 
 CAMERAS = {"head", "overhead", "oblique", "left_wrist", "right_wrist"}
+DEFAULT_VIDEO_HZ = 30
 
 
 class BodyReader:
@@ -49,7 +50,7 @@ class ErrorWriter:
 
 
 class Recorder:
-    def __init__(self, root, episode, video_hz=5):
+    def __init__(self, root, episode, video_hz=DEFAULT_VIDEO_HZ):
         self.root = Path(root)
         self.episode = episode
         self.hz = episode.spec.physics_hz
@@ -408,7 +409,8 @@ def install(server):
     serve, http_server = server.serve, server.HTTPServer
 
     def recorded_serve(episode, *args, **kwargs):
-        recorder = Recorder(os.environ["LHE_OUTPUT"], episode, int(os.getenv("LHE_VIDEO_HZ", "5")))
+        hz = int(os.environ.get("LHE_VIDEO_HZ", DEFAULT_VIDEO_HZ))
+        recorder = Recorder(os.environ["LHE_OUTPUT"], episode, hz)
         step = episode._step
         solve = getattr(episode.backend, "_step_solver", None) if recorder.substeps > 1 else None
         if solve is not None:

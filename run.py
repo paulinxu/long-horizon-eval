@@ -17,6 +17,7 @@ import yaml
 from dotenv import dotenv_values
 
 from recorder.layout import RUNS, create_run, update_index
+from recorder.video import FPS
 
 ROOT = Path(__file__).resolve().parent
 CODEX = "0.164.0"
@@ -276,6 +277,7 @@ def launch(args):
         "workshop": workshop,
         "cameras": meta.get("cameras", []),
         "video_hz": args.video_hz,
+        "video_fps": FPS if workshop else None,
         "video_clock": "simulation",
         "simulator_image": meta.get("simulator_image"),
         "input_sha256": hashes(out / "input"),
@@ -321,7 +323,7 @@ def launch(args):
     return code or report_status
 
 
-if __name__ == "__main__":
+def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("task", help="Package name under tasks/ or a local Harbor task directory")
     parser.add_argument(
@@ -329,6 +331,17 @@ if __name__ == "__main__":
     )
     parser.add_argument("--model", default="deepseek-flash")
     parser.add_argument("--effort", default="high")
-    parser.add_argument("--video-hz", type=int, choices=(0, 1, 2, 4, 5, 10, 20), default=5)
+    parser.add_argument(
+        "--video-hz",
+        type=int,
+        choices=(0, 1, 2, 4, 5, 10, 20, FPS),
+        default=FPS,
+        help=f"Camera capture rate in simulated Hz (default {FPS}, 0 for public observations only). "
+        f"MP4s always play at {FPS} fps.",
+    )
     parser.add_argument("--output", type=Path, default=RUNS)
-    sys.exit(launch(parser.parse_args()))
+    return parser.parse_args(argv)
+
+
+if __name__ == "__main__":
+    sys.exit(launch(parse_args()))
