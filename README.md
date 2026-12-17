@@ -2,7 +2,7 @@
 
 Run an exported Harbor task from its package and pinned Docker images. The task authoring project, `long-horizon-benchmark`, owns the work orders, task files, simulator, evaluator and image builds. This directory owns execution, evidence capture, playback and reporting. No command here imports a host benchmark package, builds its simulator, or searches for a sibling repository.
 
-[Watch the chair, lamp, and desktop PC evaluations](results/2026-12-16/README.md) with five synchronized camera views and a searchable timeline. The replays work offline without Docker or a GPU.
+To inspect what the agent saw and did at each model request, [open the trajectory explorer](#explore-a-trajectory).
 
 ## Run a task
 
@@ -40,6 +40,24 @@ docker image inspect "$(python3 -c 'import tomllib; print(tomllib.load(open("tas
 ```
 
 The runner copies the task into each run's `input/` directory. It adds the recording services to `stage/`, leaving the input package and verifier unchanged. Other single-step Harbor Docker packages with an `environment/Dockerfile` can use the same model recording. The five-camera instrumentation requires the workshop simulator contract. Keep the supplied package files unchanged here and make task changes in the authoring project.
+
+## Explore a trajectory
+
+From the repository root, run the local read-only viewer with Python 3.11 or later.
+
+```sh
+python3 -m recorder.trajectory
+```
+
+Open [127.0.0.1:8787](http://127.0.0.1:8787/) and select a recording. The picker lists folders in `outputs/runs/` with provider recordings, newest launch first. Extract full recording ZIPs there before viewing. Use `--port 8788` for a different port. No Docker, GPU, API key or report rebuild is required. Keep the server local because full recordings contain private conversations and images.
+
+Each step is one provider request, including interrupted attempts. Use **←** and **→** to navigate, **G** to enter a step number, or click the input token chart to jump. The address bar preserves the selected run, step and tab. Search with **/** or filter for new image inputs, context changes, simulator activity or errors. Navigation follows the filtered list.
+
+- **Agent view** shows incoming observations, returned reasoning when available, messages and tool calls. Expand a call’s result to see what arrived afterward. Text search associates results with the step that called the tool.
+- **Full context** shows the recorded input in order, developer messages, tool definitions and settings. **New only** hides the unchanged prefix shared with the previous request. **Raw** exposes the underlying JSON and recorded stream.
+- **Simulator** shows the most recent public camera views at request start and exchanges begun before the next request. A script can receive observations that the model never sees.
+- **Manuals** opens the run’s own instructions, assembly PDF, robot guide, motion examples and client when saved. With Poppler’s `pdfinfo` and `pdftoppm` installed, the PDF has a zoomable page preview. Otherwise it opens in the browser’s PDF viewer.
+- **Token usage** switches between one step, the cumulative count through that step and the whole run. Cached tokens are part of input, and reasoning tokens are part of output. Missing counts are flagged and excluded from totals.
 
 ## Read a run
 

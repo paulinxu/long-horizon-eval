@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Trajectory Explorer</title>
+  <link rel="stylesheet" href="/style.css">
+  <script defer src="/app.js"></script>
+</head>
+<body>
+<header>
+  <button id="menu" class="icon mobile" data-icon="menu" aria-label="Show steps"></button>
+  <div class="brand">
+    <svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true">
+      <path fill="#b4a6ff" d="M1 21 16 13 31 21 16 30Z"/>
+      <path fill="#8c75f8" d="M1 15 16 7 31 15 16 24Z"/>
+      <path fill="#6045de" d="M1 9 16 1 31 9 16 18Z"/>
+    </svg>
+    Trajectory Explorer
+  </div>
+  <label class="picker">
+    <span data-icon="cube"></span>
+    <strong id="task">Select run</strong>
+    <span id="launch"></span>
+    <span data-icon="down"></span>
+    <select id="run" aria-label="Select run"></select>
+  </label>
+  <span id="model"></span>
+  <div class="grow"></div>
+  <button id="docs" data-icon="book">Manuals</button>
+  <button id="info" data-icon="info" title="Run details">Run details</button>
+  <button id="shortcuts" data-icon="keyboard" class="icon" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts"></button>
+  <button id="metrics" data-icon="chart" class="icon" aria-label="Token usage"></button>
+</header>
+<main>
+  <aside id="steps">
+    <div class="step-controls">
+      <div class="row">
+        <h2>Steps <span id="count" class="badge"></span></h2>
+        <label class="filter" title="Filter steps">
+          <span data-icon="filter"></span><span id="filterLabel">All</span><span data-icon="down"></span>
+          <select id="filter" aria-label="Filter steps">
+            <option value="">All</option>
+            <option value="images">Image inputs</option>
+            <option value="view_image">Image calls</option>
+            <option value="exec_command">Commands</option>
+            <option value="write_stdin">Stdin</option>
+            <option value="message">Messages</option>
+            <option value="exchanges">Simulator</option>
+            <option value="resets">Context changes</option>
+            <option value="issues">Issues</option>
+          </select>
+        </label>
+      </div>
+      <label class="search"><span data-icon="search"></span>
+        <input type="search" placeholder="Search steps…" id="search" aria-label="Search steps">
+        <kbd>/</kbd>
+      </label>
+    </div>
+    <nav id="list" aria-label="Steps"></nav>
+  </aside>
+  <section id="main">
+    <div id="heading" hidden>
+      <div class="row">
+        <div class="title">
+          <h1>Step <input id="jump" type="text" inputmode="numeric" aria-label="Go to step"></h1>
+          <span id="of"></span><span id="status" title="Model request status"></span>
+        </div>
+        <div class="buttons">
+          <button id="prev" class="btn" data-icon="left" title="Previous step (←)">Prev</button>
+          <button id="next" class="btn primary" title="Next step (→)">Next <span data-icon="right"></span></button>
+        </div>
+      </div>
+      <div id="tabs" aria-label="Step views">
+        <button data-tab="agent" data-icon="eye">Agent view</button>
+        <button data-tab="context" data-icon="layers">Full context <span id="items" class="badge"></span></button>
+        <button data-tab="sim" data-icon="cube">Simulator</button>
+        <button data-tab="raw" data-icon="code">Raw</button>
+      </div>
+    </div>
+    <div id="scroll"><div id="content"><p class="empty">Loading runs…</p></div></div>
+  </section>
+  <aside id="inspector"></aside>
+</main>
+<div id="shade" hidden></div>
+<dialog id="dialog">
+  <div class="row"><h2 id="dialogTitle"></h2><button id="close" class="icon" aria-label="Close" data-icon="x"></button></div>
+  <div id="dialogBody"></div>
+</dialog>
+</body>
+</html>
