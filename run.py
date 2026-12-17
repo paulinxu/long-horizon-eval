@@ -8,15 +8,18 @@ import re
 import shutil
 import subprocess
 import sys
-import time
 import tomllib
+import uuid
+from contextlib import nullcontext
 from datetime import datetime, timezone
 from pathlib import Path
 
 import yaml
 from dotenv import dotenv_values
 
+from recorder.gpu import DEFAULT_MIN_FREE_MIB, DEFAULT_WAIT_SECONDS, reserve_gpu
 from recorder.layout import RUNS, create_run, update_index
+from recorder.lifecycle import supervise
 from recorder.video import FPS
 
 ROOT = Path(__file__).resolve().parent
@@ -49,7 +52,7 @@ def package_path(name):
     return package
 
 
-def stage(package, out, seconds, hz):
+def stage(package, out, seconds, hz, *, gpu=None, owner=None):
     """Keep the package frozen. Only the copy passed to Harbor gets recording services."""
     original = out / "input"
     shutil.copytree(package, original)
@@ -135,7 +138,24 @@ ENV PATH=/opt/codex/codex-path:/opt/codex/bin:$PATH
         for key in ("NO_PROXY", "no_proxy"):
             main.setdefault("environment", {})[key] = "inference,simulator,localhost,127.0.0.1"
         sim = services["simulator"]
-        sim.setdefault("labels", {})["lhe.run"] = out.name
+        owner = owner or uuid.uuid4().hex
+        for service in (main, sim, services["inference"]):
+            labels = service.setdefault("labels", {})
+            if isinstance(labels, list):
+                labels = service["labels"] = {
+                    label.partition("=")[0]: label.partition("=")[2] for label in labels
+                }
+            labels["lhe.owner"] = owner
+        sim["labels"]["lhe.run"] = out.name
+        if gpu is not None:
+            # A reservation must select the same physical GPU in Compose.
+            sim.pop("gpus", None)
+            resources = sim.setdefault("deploy", {}).setdefault("resources", {})
+            resources.setdefault("reservations", {})["devices"] = [
+                {"driver": "nvidia", "device_ids": [gpu["uuid"]], "capabilities": ["gpu"]}
+            ]
+            sim["environment"]["NVIDIA_VISIBLE_DEVICES"] = gpu["uuid"]
+            sim["environment"]["LHB_MIN_FREE_GPU_MIB"] = str(gpu["min_free_mib"])
         if sim.get("image") != meta["simulator_image"]:
             raise ValueError("The package and simulator image references disagree")
         # The simulator's wall clock starts before Harbor sets up the agent.
@@ -154,6 +174,7 @@ ENV PATH=/opt/codex/codex-path:/opt/codex/bin:$PATH
         )
         sim["environment"].update(
             LHE_OUTPUT="/recordings",
+            LHB_FAILURE_DIR="/recordings",
             LHE_VIDEO_HZ=str(hz),
             LHE_UID=str(os.getuid()),
             LHE_GID=str(os.getgid()),
@@ -245,6 +266,23 @@ def launch(args):
             check=True,
             stdout=subprocess.DEVNULL,
         )
+    reservation = (
+        reserve_gpu(args.min_free_gpu_mib, args.gpu_wait_seconds)
+        if meta.get("simulator_image")
+        else nullcontext()
+    )
+    with reservation as gpu:
+        out, exit_info = execute(args, package, spec, seconds, version, env, gpu)
+
+    # No GPU is needed to encode the videos or verify the recordings.
+    from recorder.report import finish
+
+    report_status = finish(out)
+    return exit_info["harbor_exit"] or report_status
+
+
+def execute(args, package, spec, seconds, version, env, gpu):
+    meta = spec.get("metadata", {})
     launched_at = datetime.now(timezone.utc)
     task_id = meta.get("task_id") or spec.get("task", {}).get("name") or package.name
     parent = args.output.resolve()
@@ -254,10 +292,13 @@ def launch(args):
     name = out.name
     update_index(out)
     print("Run directory", out, flush=True)
-    task, workshop, bundled = stage(package, out, seconds, args.video_hz)
+    owner = uuid.uuid4().hex if meta.get("simulator_image") else None
+    task, workshop, bundled = stage(package, out, seconds, args.video_hz, gpu=gpu, owner=owner)
     save(out / "job.json", job_config(task, out, seconds, args.model, args.effort))
     run = {
         "name": name,
+        "owner": owner,
+        "gpu": gpu,
         "task": task_id,
         "version": spec.get("task", {}).get("version"),
         "model": args.model,
@@ -286,41 +327,7 @@ def launch(args):
         "launched_at": launched_at.isoformat(),
     }
     save(out / "run.json", run)
-    with (out / "harbor.log").open("x") as log:
-        proc = subprocess.Popen(
-            ["harbor", "run", "-c", str(out / "job.json"), "--yes"],
-            env=env,
-            cwd=out,
-            stdout=log,
-            stderr=subprocess.STDOUT,
-        )
-        capture = None
-        while workshop and proc.poll() is None:
-            ids = subprocess.run(
-                ["docker", "ps", "-q", "--filter", "label=lhe.run=" + out.name],
-                text=True,
-                capture_output=True,
-            ).stdout.split()
-            if ids:
-                with (out / "simulator.log").open("xb") as stream:
-                    capture = subprocess.Popen(
-                        ["docker", "logs", "--timestamps", "--follow", ids[0]],
-                        stdout=stream,
-                        stderr=subprocess.STDOUT,
-                    )
-                break
-            time.sleep(1)
-        code = proc.wait()
-        if capture:
-            try:
-                capture.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                capture.terminate()
-    save(out / "exit.json", {"harbor_exit": code, "finished_at": datetime.now(timezone.utc).isoformat()})
-    from recorder.report import finish
-
-    report_status = finish(out)
-    return code or report_status
+    return out, supervise(out, env, owner)
 
 
 def parse_args(argv=None):
@@ -339,9 +346,24 @@ def parse_args(argv=None):
         help=f"Camera capture rate in simulated Hz (default {FPS}, 0 for public observations only). "
         f"MP4s always play at {FPS} fps.",
     )
+    parser.add_argument(
+        "--min-free-gpu-mib",
+        type=int,
+        default=DEFAULT_MIN_FREE_MIB,
+        help="Free GPU memory required before workshop startup (default %(default)s MiB, 0 disables GPU checks and locking)",
+    )
+    parser.add_argument(
+        "--gpu-wait-seconds",
+        type=float,
+        default=DEFAULT_WAIT_SECONDS,
+        help="Maximum preflight wait for a suitable GPU (default %(default)s, 0 checks once)",
+    )
     parser.add_argument("--output", type=Path, default=RUNS)
     return parser.parse_args(argv)
 
 
 if __name__ == "__main__":
-    sys.exit(launch(parse_args()))
+    try:
+        sys.exit(launch(parse_args()))
+    except (RuntimeError, ValueError, OSError, subprocess.SubprocessError) as error:
+        sys.exit(str(error))

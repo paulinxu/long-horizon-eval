@@ -5,7 +5,7 @@ services:
       simulator:
         condition: service_healthy
   simulator:
-    image: long-horizon-benchmark@sha256:a2b6e5b2aefa9af7eb55387ad60ee01e3b17176ce9d7bf186bdb741ac1690916
+    image: long-horizon-benchmark@sha256:f6fcbec3ca5ddd06284d878828c01d0a1036e64614919780d1370d3949d2a36c
     pull_policy: never
     networks: [workshop]
     gpus: all
@@ -15,7 +15,7 @@ services:
     environment:
       ACCEPT_EULA: "Y"
       PRIVACY_CONSENT: "N"
-      LHB_RUNTIME_IMAGE: long-horizon-benchmark@sha256:a2b6e5b2aefa9af7eb55387ad60ee01e3b17176ce9d7bf186bdb741ac1690916
+      LHB_RUNTIME_IMAGE: long-horizon-benchmark@sha256:f6fcbec3ca5ddd06284d878828c01d0a1036e64614919780d1370d3949d2a36c
     entrypoint: [/opt/isaaclab-venv/bin/python, /opt/benchmark/docker/harbor/sidecar.py]
     command: ["run", "--task", "lamp", "--seed", "0", "--wall-timeout", "5400"]
     healthcheck:

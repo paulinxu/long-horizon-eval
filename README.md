@@ -22,6 +22,16 @@ In the staged workshop copy the simulator wall timeout is at least the agent bud
 
 The runner preinstalls Codex 0.164.0 when the local `robotworld-local/codex:0.164.0-repro` Docker image is available. Otherwise Harbor installs that version during setup. The inference service uses `python:3.11-slim-bookworm`. The runner creates the workshop's shader cache volume if absent. Run one workshop trial at a time on a single GPU.
 
+## Startup and interruption handling
+
+On Linux, the workshop runner checks local `nvidia-smi` output before starting Harbor. It selects the available GPU with the most free memory, reserves it for this launch and pins the simulator to its UUID. The default is **4,900 MiB free** with up to **300 seconds** of waiting. Waiting happens before the agent clock starts. The threshold is a starting point for these workshop scenes. Other applications can still use the GPU. The reservation coordinates launchers in the same host network namespace and releases on process exit or after Harbor cleanup, before video encoding.
+
+Adjust the threshold with `--min-free-gpu-mib` and the wait with `--gpu-wait-seconds`. A zero wait probes once. A zero minimum explicitly disables both GPU checks and the reservation for hosts where GPU assignment is managed externally. A missing or invalid probe with checks enabled stops the launch before a model call. Ordinary Harbor tasks without the workshop simulator skip this preflight.
+
+The current exports recheck free memory inside the simulator container before loading Isaac and validate the five camera images before letting the agent start. Severe renderer errors and simulator failures notify the launcher through `simulator/failure.json`. The launcher interrupts Harbor and allows time for collection. Ctrl+C and termination signals follow the same cleanup path. Each invocation has a unique `lhe.owner` label. After Harbor exits the launcher stops only containers carrying that token. It never prunes Docker or stops a job based on its age or health status.
+
+Check `summary.json` for `score_eligible` and `reason`. Infrastructure problems or interruptions leave `reward` null. The original Harbor reward and simulator status remain available in `harbor_reward`, `native_valid_run` and the raw artifacts when present. A normal agent timeout with valid evidence can still score zero. The launcher records cancellation and cleanup details in `exit.json`. Failed attempts never trigger a new paid trial automatically.
+
 ## Transfer or update packages
 
 An author exports tasks with the benchmark project's `scripts/build_harbor.py`. Copy an exported directory with its original `task.toml`, `instruction.md`, `environment/` and `tests/` together, or supply the directory directly. Use a new directory to keep revisions side by side.

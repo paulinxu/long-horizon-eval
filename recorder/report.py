@@ -286,20 +286,83 @@ def recover_recording(sim, hz):
     return recovered
 
 
+def execution_failure(out, exit_info, trial=None):
+    """Keep interruptions and broken camera inputs separate from a valid zero."""
+    markers = [out / "simulator/failure.json"]
+    if trial:
+        markers.append(trial / "artifacts/simulator/failure.json")
+    for path in markers:
+        if path.exists():
+            try:
+                marker = load(path)
+            except (OSError, ValueError):
+                return "unreadable_simulator_failure"
+            if isinstance(marker, dict) and isinstance(marker.get("reason"), str) and marker["reason"]:
+                return marker["reason"]
+            return "simulator_failed"
+    if exit_info.get("simulator_failure"):
+        return "simulator_failed"
+    if exit_info.get("interrupted_by"):
+        return "interrupted"
+    if exit_info.get("launch_error"):
+        return "launch_failed"
+    # Older packages could accept a grey or incomplete scene as valid.
+    log = out / "simulator.log"
+    if log.is_file():
+        with log.open("rb") as f:
+            for line in f:
+                if b"[Error] [omni.rtx]" in line and (
+                    b"ERROR_OUT_OF_DEVICE_MEMORY" in line or b"Out of GPU memory" in line
+                ):
+                    return "gpu_memory_exhausted"
+                if b"[Error] [omni.usd] HydraEngine::render failed" in line:
+                    return "rendering_failed"
+    return None
+
+
+def _incomplete(out, info, exit_info, result_path):
+    """An aborted startup can lack both a Harbor result and an agent clock."""
+    if not exit_info:
+        print("No final trial data yet. See", out / "harbor.log")
+        return 1
+    reason = execution_failure(out, exit_info, result_path.parent if result_path else None)
+    reason = reason or ("agent_did_not_start" if result_path else "missing_trial_result")
+    links = {
+        name: name
+        for name in ("run.json", "exit.json", "harbor.log", "simulator.log", "simulator/failure.json")
+        if (out / name).is_file()
+    }
+    if result_path:
+        links["Harbor result"] = str(result_path.relative_to(out))
+    summary = dict(
+        task=info["task"],
+        model=info["model"],
+        seed=info.get("seed"),
+        budget_seconds=info["agent_seconds"],
+        status="unscored",
+        reward=None,
+        valid_run=False,
+        score_eligible=False,
+        reason=reason,
+        errors=[exit_info.get("launch_error") or reason, *exit_info.get("cleanup_errors", [])],
+        links=links,
+    )
+    return _publish(out, summary)
+
+
 def finish(out, *, reuse_videos=False):
     out = Path(out).resolve()
     info = load(out / "run.json")
     job = out / "harbor" / info["name"]
+    exit_info = load(out / "exit.json")
     result_path = next(job.glob("*/result.json"), None)
     if not result_path:
-        print("Harbor has no trial result yet. See", out / "harbor.log")
-        return 1
+        return _incomplete(out, info, exit_info, None)
     trial = result_path.parent
     r = load(result_path)
     agent = r.get("agent_execution") or {}
     if not agent.get("started_at") or not agent.get("finished_at"):
-        print("Agent did not start. See", result_path)
-        return 1
+        return _incomplete(out, info, exit_info, result_path)
     start = unix(agent["started_at"])
     end = min(start + info["agent_seconds"], unix(agent["finished_at"]))
     timeline = []
@@ -315,10 +378,14 @@ def finish(out, *, reuse_videos=False):
             )
         )
 
-    errors = []
+    errors = list(exit_info.get("cleanup_errors", []))
+    failure = execution_failure(out, exit_info, trial)
+    if failure:
+        errors.append("Evaluation interrupted by " + failure)
     exc = (r.get("exception_info") or {}).get("exception_type")
     if exc and exc != "AgentTimeoutError":
         errors.append("Harbor reported " + exc)
+        failure = failure or "harbor_error"
     requests, reason_count = model_evidence(out, event)
     if not any(
         row["path"] == "/v1/responses"
@@ -328,6 +395,7 @@ def finish(out, *, reuse_videos=False):
         for row in requests
     ):
         errors.append("No completed model inference recorded")
+        failure = failure or "no_model_response"
     tool_count, msg_count, usage, missing = agent_evidence(out, trial, event)
     if not usage:
         errors.append("Missing native session usage")
@@ -342,12 +410,18 @@ def finish(out, *, reuse_videos=False):
     reward = ((r.get("verifier_result") or {}).get("rewards") or {}).get("reward")
     if reward is None:
         errors.append("No Harbor reward")
+        failure = failure or "missing_reward"
     videos = {}
     if info["workshop"]:
         n, actions = simulation_evidence(sim, event, info.get("arm_reference_frame_default", "world"))
         if not rec:
             backend = manifest.get("backend", {})
-            rec = recover_recording(sim, backend.get("episode_tick_hz", backend.get("physics_hz")))
+            rec = recover_recording(
+                sim,
+                backend.get("episode_tick_hz")
+                or info.get("episode_tick_hz")
+                or backend.get("physics_hz"),
+            )
             if rec:
                 rec["actions_with_response"] = actions
                 rec["simulator_exit_code"] = load(native / "exit.json").get("exit_code")
@@ -357,6 +431,7 @@ def finish(out, *, reuse_videos=False):
                 )
         if not result.get("valid_run") or reward != load(native / "reward.json").get("reward"):
             errors.append("Simulator result is invalid or reward disagrees")
+            failure = failure or "invalid_simulator_result"
         if (
             not rec.get("complete")
             or n != rec.get("requests")
@@ -386,6 +461,8 @@ def finish(out, *, reuse_videos=False):
     save_rows(out / "timeline.jsonl", timeline)
     files = {
         "Run settings": out / "run.json",
+        "Launcher exit": out / "exit.json",
+        "Simulator failure": sim / "failure.json",
         "Evidence checks": out / "audit.json",
         "Timeline": out / "timeline.jsonl",
         "Model requests": out / "model-requests.csv",
@@ -435,9 +512,12 @@ def finish(out, *, reuse_videos=False):
         ended_at=iso(end),
         agent_seconds=round(end - start, 6),
         budget_seconds=info["agent_seconds"],
-        status=result.get("status", "completed" if reward is not None else "unscored"),
-        valid_run=result.get("valid_run"),
-        reward=reward,
+        status="unscored" if failure else result.get("status", "completed"),
+        valid_run=False if failure else result.get("valid_run"),
+        score_eligible=not failure,
+        reward=None if failure else reward,
+        harbor_reward=reward,
+        native_valid_run=result.get("valid_run"),
         completed=result.get("completed_components", result.get("completed_checks")),
         target=manifest.get("backend", {}).get("scene_counts", {}).get("installed_inventory"),
         actions=result.get("actions", rec.get("actions_with_response")),
@@ -477,17 +557,22 @@ def finish(out, *, reuse_videos=False):
         video_seconds=videos.get("encoded_duration_seconds", videos.get("duration_seconds")),
         cameras=info["cameras"],
         exception=exc,
-        reason=result.get("termination_reason"),
+        reason=failure or result.get("termination_reason"),
+        native_reason=result.get("termination_reason"),
         errors=errors,
         links={k: str(p.relative_to(out)) for k, p in files.items() if p.exists()},
     )
+    return _publish(out, summary)
+
+
+def _publish(out, summary):
     (out / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
     print(json.dumps(summary, indent=2), flush=True)
     from recorder.viewer import build
 
     build(out, summary)
     update_index(out)
-    return int(bool(errors))
+    return int(bool(summary["errors"]))
 
 
 if __name__ == "__main__":

@@ -12,6 +12,32 @@ from recorder.report import model_evidence, simulation_evidence
 
 
 class RunnerTest(unittest.TestCase):
+    def test_gpu_policy_defaults_and_opt_out(self):
+        args = run.parse_args(["lamp"])
+        self.assertEqual((args.min_free_gpu_mib, args.gpu_wait_seconds), (4900, 300))
+        args = run.parse_args(["lamp", "--min-free-gpu-mib", "0", "--gpu-wait-seconds", "0"])
+        self.assertEqual((args.min_free_gpu_mib, args.gpu_wait_seconds), (0, 0))
+
+    @patch("run.subprocess.run")
+    def test_workshop_reserves_one_gpu_and_labels_only_its_services(self, docker):
+        gpu = {"uuid": "GPU-33333333-4444-5555-6666-777777777777", "min_free_mib": 4900}
+        with tempfile.TemporaryDirectory() as temp:
+            out = Path(temp)
+            task, _, _ = run.stage(run.package_path("chair"), out, 600, 30, gpu=gpu, owner="1" * 32)
+            services = yaml.safe_load((task / "environment/docker-compose.yaml").read_text())["services"]
+            for service in ("main", "simulator", "inference"):
+                self.assertEqual(services[service]["labels"]["lhe.owner"], "1" * 32)
+            sim = services["simulator"]
+            self.assertNotIn("gpus", sim)
+            self.assertEqual(
+                sim["deploy"]["resources"]["reservations"]["devices"],
+                [{"driver": "nvidia", "device_ids": [gpu["uuid"]], "capabilities": ["gpu"]}],
+            )
+            self.assertEqual(sim["environment"]["NVIDIA_VISIBLE_DEVICES"], gpu["uuid"])
+            self.assertEqual(sim["environment"]["LHB_MIN_FREE_GPU_MIB"], "4900")
+            self.assertEqual(sim["environment"]["LHB_FAILURE_DIR"], "/recordings")
+            self.assertNotIn("LHB_FAILURE_DIR", services["main"]["environment"])
+
     def test_video_capture_rate_defaults_to_30_and_allows_overrides(self):
         self.assertEqual(run.parse_args(["chair"]).video_hz, 30)
         for hz in (0, 5, 30):
